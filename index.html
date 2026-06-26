@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Distribuição Espacial do CAR</title>
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    :root{
+      --bg:#050d08;--bg2:#07120c;--bg3:#0b1a12;--border:#0f3a20;--border2:#1f5531;
+      --green:#22c55e; /* usado para ‘ativo’ */
+      --muted:#7fbf96;--txt:#d7f8e8;--font:'Source Sans 3',sans-serif;
+      --filter-bg: rgba(3,6,4,0.92);
+      --filter-border: rgba(45,211,138,0.18);
+      --filter-blue: #1f5bd6; /* cor azul do anexo */
+      --filter-blue-text: #ffffff;
+      --filter-select-bg: rgba(3,6,4,0.6);
+    }
+    *{box-sizing:border-box;margin:0;padding:0}
+    html,body{height:100%}
+    body{font-family:var(--font);background:var(--bg);color:var(--txt);display:flex;flex-direction:column;height:100vh;overflow:hidden}
+    #hdr{height:60px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;border-bottom:1px solid rgba(0,0,0,0.2);background:linear-gradient(90deg,#020805,#081409)}
+    #hdr h1{font-size:16px;color:#bff6d8}
+    #hdr .kpis{display:flex;gap:18px}
+    .kpi-small{text-align:right}
+    .kpi-val{font-family:monospace;font-weight:700;color:var(--green);font-size:18px}
+    .kpi-label{font-size:11px;color:var(--muted)}
+    #main{display:flex;flex:1;overflow:hidden;position:relative}
+    #map{flex:1;min-width:0;height:100%}
+    #panel{width:420px;background:var(--bg2);border-left:1px solid rgba(0,0,0,0.25);display:flex;flex-direction:column;overflow:auto}
+
+    #tabs{display:flex;flex-wrap:wrap;gap:6px;background:var(--bg);border-bottom:1px solid rgba(0,0,0,0.2);position:sticky;top:0;z-index:20;padding:6px 8px;}
+    .tab{flex:1 1 auto;min-width:120px;padding:6px 8px;text-align:center;font-weight:700;color:var(--muted);cursor:pointer;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:8px;background:transparent;}
+    .tab.active{color:var(--green);border-bottom:2px solid var(--green);background: rgba(45,211,138,0.02);}
+    .tc{display:none;padding:14px;gap:12px;flex-direction:column}
+    .tc.active{display:flex}
+    .card{background:var(--bg3);border:1px solid rgba(0,0,0,0.2);border-radius:10px;padding:12px}
+    .card h4{font-size:13px;color:var(--muted);margin-bottom:8px}
+    .kgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}
+    .kbox{background:var(--bg);padding:12px;border-radius:8px;border:1px solid rgba(0,0,0,0.2);text-align:center}
+    .kbox .val{font-family:monospace;font-weight:700;color:var(--green);font-size:20px}
+    .cwrap{height:260px;position:relative}
+    .small{font-size:12px;color:var(--muted)}
+    #filterBar{position:absolute;top:12px;left:37%;transform:translateX(-50%);z-index:900;display:flex;gap:10px;align-items:center;padding:12px;border-radius:14px;background: var(--filter-bg);border:1px solid var(--filter-border);box-shadow:0 10px 30px rgba(0,0,0,0.6), 0 1px 0 rgba(45,211,138,0.06) inset;width:auto;max-width: calc(100% - 60px);}
+    .filters-group{ display:flex; gap:10px; align-items:center; }
+    .flt-item{display:flex;flex-direction:column;gap:6px; flex: 0 0 auto;}
+    .flt-item label{font-size:12px;color:var(--green);font-weight:700;letter-spacing:0.4px}
+    /* Estilo padrão do select */
+    .flt-select{
+      background: var(--filter-select-bg);
+      color:var(--txt);
+      padding:8px 12px;
+      border-radius:10px;
+      min-width:130px;
+      max-width:220px;
+      box-shadow:0 2px 0 rgba(0,0,0,0.3);
+      border:1px solid rgba(45,211,138,0.10);
+      -webkit-appearance: none;
+      -moz-appearance: none;
+      appearance: none;
+      cursor: pointer;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+    .flt-select.small{min-width:110px}
+    /* Quando houver um valor selecionado, aplicamos a cor azul (como na imagem anexada) */
+    .flt-select.sel-blue{
+      background: var(--filter-blue);
+      color: var(--filter-blue-text);
+      border-color: rgba(255,255,255,0.06);
+      box-shadow: 0 2px 0 rgba(0,0,0,0.35) inset;
+    }
+    /* Força a cor das opções no dropdown (funciona na maioria dos navegadores modernos) */
+    .flt-select option{
+      background: var(--filter-select-bg);
+      color: var(--txt);
+    }
+    .flt-select option:hover, .flt-select option:checked {
+      background: var(--filter-blue);
+      color: var(--filter-blue-text);
+    }
+    .flt-clear{padding:8px 14px;border-radius:10px;background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted);cursor:pointer}
+    .leaflet-control-legend {background: var(--filter-bg);border: 1px solid var(--filter-border);color:var(--muted);padding:12px;border-radius:12px;box-shadow: 0 6px 18px rgba(0,0,0,0.6);width:240px;font-size:12px;}
+    .legend-title { color:var(--green); font-weight:700; margin-bottom:8px; font-size:12px;}
+    .legend-row { display:flex;align-items:center;gap:8px;margin:6px 0;}
+    .legend-swatch { width:18px;height:14px;border-radius:3px;border:1px solid rgba(0,0,0,0.2); }
+    /* basemap control */
+    #basemap-toggle {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      z-index: 1000;
+      display:flex;
+      gap:6px;
+      align-items:center;
+      background: linear-gradient(180deg,#0c1a14,#06210a);
+      border-radius:14px;
+      padding:6px;
+      box-shadow:0 8px 18px rgba(0,0,0,0.45);
+      border:1px solid rgba(0,0,0,0.25);
+    }
+    .bm-btn {
+      display:flex;
+      align-items:center;
+      gap:8px;
+      padding:8px 12px;
+      border-radius:10px;
+      color:var(--muted);
+      cursor:pointer;
+      font-weight:700;
+      font-size:12px;
+      background:transparent;
+      border:none;
+    }
+    .bm-btn.active { background: linear-gradient(180deg, rgba(45,211,138,0.06), rgba(45,211,138,0.02)); color:var(--green); }
+    .bm-icon{ font-size:14px; }
+    @media (max-width:900px){ #filterBar{ left:8px;transform:none;width:calc(100% - 16px);max-width:none;flex-wrap:wrap} }
+  </style>
+</head>
+<body>
+
+  <div id="hdr">
+    <div>
+      <h1>Distribuição Espacial do CAR</h1>
+      <div class="small">Polígonos coloridos por Status CAR (tx_status_)</div>
+    </div>
+    <div class="kpis">
+      <div class="kpi-small"><div class="kpi-val" id="h-total">—</div><div class="kpi-label">Total de propriedades</div></div>
+      <div class="kpi-small"><div class="kpi-val" id="h-area">—</div><div class="kpi-label">Total de área (ha)</div></div>
+    </div>
+  </div>
+
+  <div id="main">
+    <div id="map"></div>
+
+    <!-- Basemap toggle -->
+    <div id="basemap-toggle">
+      <button class="bm-btn active" id="bm-osm"><span class="bm-icon">🗺️</span>Mapa</button>
+      <button class="bm-btn" id="bm-sat"><span class="bm-icon">🛰️</span>Satélite</button>
+    </div>
+
+    <div id="filterBar" aria-hidden="false">
+      <div class="filters-group">
+        <div class="flt-item"><label for="f-status">Status CAR</label><select id="f-status" class="flt-select small" aria-label="Status CAR"></select></div>
+        <div class="flt-item"><label for="f-mun">Cidade</label><select id="f-mun" class="flt-select" aria-label="Cidade"></select></div>
+        <div class="flt-item"><label for="f-perf">Perfil</label><select id="f-perf" class="flt-select small" aria-label="Perfil"></select></div>
+      </div>
+      <button id="btn-clear" class="flt-clear" title="Limpar filtros">Limpar</button>
+    </div>
+
+    <div id="panel">
+      <div id="tabs">
+        <div class="tab active" data-tab="visao">Visão Geral</div>
+        <div class="tab" data-tab="ranking">Ranking</div>
+      </div>
+
+      <div id="tc-visao" class="tc active">
+        <div class="kgrid">
+          <div class="kbox"><div class="val" id="c-total">—</div><div class="small">Total de propriedades</div></div>
+          <div class="kbox"><div class="val" id="c-area">—</div><div class="small">Total de área (ha)</div></div>
+        </div>
+
+        <div class="card"><h4>Total de propriedades por Status</h4><div class="cwrap"><canvas id="ch-prop-status"></canvas></div></div>
+        <div class="card"><h4>Total de propriedades por município</h4><div class="cwrap"><canvas id="ch-prop-mun"></canvas></div></div>
+      </div>
+
+      <div id="tc-ranking" class="tc">
+        <div class="card"><h4>Total de área por município (ha)</h4><div class="cwrap" style="height:360px"><canvas id="ch-rank"></canvas></div></div>
+        <div class="card"><h4>Lista Top 50 por área</h4><div id="rank-list" style="max-height:200px;overflow:auto"></div></div>
+      </div>
+
+    </div>
+  </div>
+
+  <div id="loading" style="display:none">
+    <div class="small" style="color:var(--muted);padding:12px">Carregando dados...</div>
+  </div>
+
+<script>
+/* Versão com estilo de filtro selecionado em azul (imagem anexa) */
+const GEOJSON_URL = 'cars.geojson';
+
+let geojsonData = null;
+let raw = [];
+let filteredRaw = [];
+let map, geojsonLayer, legendControl;
+let charts = {};
+let tileOSM, tileSat;
+
+function initUI(){
+  document.querySelectorAll('.tab').forEach(t => {
+    t.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+      document.querySelectorAll('.tc').forEach(x => x.classList.remove('active'));
+      t.classList.add('active');
+      document.getElementById('tc-' + t.dataset.tab).classList.add('active');
+    });
+  });
+
+  document.getElementById('btn-clear').addEventListener('click', () => {
+    document.querySelectorAll('#filterBar select').forEach(s => { s.value = ''; updateSelectVisual(s); });
+    applyFilters();
+  });
+
+  document.getElementById('bm-osm').addEventListener('click', () => setBasemap('osm'));
+  document.getElementById('bm-sat').addEventListener('click', () => setBasemap('sat'));
+
+  window.addEventListener('resize', adjustTabFonts);
+  adjustTabFonts();
+}
+
+function tryFetchGeoJSON(){
+  document.getElementById('loading').style.display = 'block';
+  fetch(GEOJSON_URL).then(r => {
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).then(j => {
+    if(!(j && j.type === 'FeatureCollection' && Array.isArray(j.features))) throw new Error('GeoJSON inválido (esperado FeatureCollection)');
+    geojsonData = j;
+    raw = geojsonData.features.map((feat, idx) => {
+      const p = Object.assign({}, feat.properties || {});
+      p._featureIndex = idx;
+      const toFloat = v => {
+        if(v === null || v === undefined || v === '') return null;
+        if(typeof v === 'number') return v;
+        const s = String(v).trim().replace(/\s+/g,'').replace(',', '.');
+        const n = parseFloat(s);
+        return isNaN(n) ? null : n;
+      };
+      p.num_area_i_num = toFloat(p.num_area_i ?? p['num_area_i'] ?? p.area_ha ?? p.area ?? null);
+      p.status = (p.tx_status_ ?? p.tx_status ?? p.status ?? '') + '';
+      p.mun = (p.tx_nome_mu ?? p.tx_nome_mun ?? p.tx_nome_municipio ?? p.tx_mun ?? p.mun ?? '') + '';
+      p.perfil = (p.tx_perfil ?? p.perfil ?? '') + '';
+      p.dt = (p.dt ?? p.data_fato ?? '') + '';
+      p.hr = (p.hr ?? p.hora_registro ?? '') + '';
+      p.ds = (p.ds ?? p.dia_semana ?? '') + '';
+      return p;
+    });
+
+    onDataLoaded();
+  }).catch(err => {
+    console.error('Erro carregando GeoJSON:', err);
+    document.getElementById('loading').style.display = 'none';
+  });
+}
+
+function onDataLoaded(){
+  initMap();
+  populateFilters();
+  applyFilters();
+  document.getElementById('loading').style.display = 'none';
+}
+
+function uniqueSorted(arr){
+  return [...new Set(arr.filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'pt-BR'));
+}
+
+/* Preenche selects e adiciona listeners que atualizam a aparência (sel-blue) conforme seleção */
+function populateFilters(){
+  const statusVals = uniqueSorted(raw.map(r => (r.status||'').trim()));
+  const munVals = uniqueSorted(raw.map(r => (r.mun||'').trim()));
+  const perfVals = uniqueSorted(raw.map(r => (r.perfil||'').trim()));
+
+  const fill = (id, arr, label) => {
+    const old = document.getElementById(id);
+    if(!old) return;
+    const el = old.cloneNode(false);
+    old.parentNode.replaceChild(el, old);
+    const optAll = document.createElement('option'); optAll.value=''; optAll.textContent = label; el.appendChild(optAll);
+    arr.forEach(v => { const o = document.createElement('option'); o.value = v; o.textContent = v; el.appendChild(o); });
+    // Ao mudar, aplica filtros e atualiza visual do select
+    el.addEventListener('change', (ev) => { updateSelectVisual(ev.target); applyFilters(); });
+    // inicializa visual (caso algum valor padrão já exista)
+    updateSelectVisual(el);
+  };
+  fill('f-status', statusVals, 'Todos');
+  fill('f-mun', munVals, 'Todas');
+  fill('f-perf', perfVals, 'Todos');
+}
+
+/* atualiza a classe visual do select (sel-blue) conforme se há um valor selecionado */
+function updateSelectVisual(selectEl){
+  if(!selectEl) return;
+  const hasVal = (selectEl.value || '').toString().trim().length > 0;
+  if(hasVal) selectEl.classList.add('sel-blue'); else selectEl.classList.remove('sel-blue');
+}
+
+/* MAPA + basemaps */
+function initMap(){
+  if(map) return;
+
+  map = L.map('map', { center:[-12,-55], zoom:4 });
+
+  tileOSM = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors' });
+  tileSat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles © Esri' });
+
+  tileOSM.addTo(map); // default
+
+  geojsonLayer = L.geoJSON(null, { style: featureStyle, onEachFeature }).addTo(map);
+
+  legendControl = L.control({position:'bottomright'});
+  legendControl.onAdd = () => {
+    const div = L.DomUtil.create('div', 'leaflet-control-legend');
+    div.innerHTML = `<div class="legend-title">Legenda — Status CAR</div><div id="legend-status-rows"></div><div style="margin-top:8px;color:var(--muted);font-size:12px">Visíveis: <strong id="legendCount">0</strong></div>`;
+    return div;
+  };
+  legendControl.addTo(map);
+}
+
+/* Alterna basemap e altera botão ativo */
+function setBasemap(type){
+  document.getElementById('bm-osm').classList.remove('active');
+  document.getElementById('bm-sat').classList.remove('active');
+  if(type === 'osm'){
+    document.getElementById('bm-osm').classList.add('active');
+    if(map.hasLayer(tileSat)) map.removeLayer(tileSat);
+    if(!map.hasLayer(tileOSM)) tileOSM.addTo(map);
+  } else if(type === 'sat'){
+    document.getElementById('bm-sat').classList.add('active');
+    if(map.hasLayer(tileOSM)) map.removeLayer(tileOSM);
+    if(!map.hasLayer(tileSat)) tileSat.addTo(map);
+  }
+}
+
+/* styling por status — usa map statusColor; será reconstruído no applyFilters */
+let statusColorMap = {};
+function featureStyle(feature){
+  const props = feature.properties || {};
+  const st = (props.tx_status_ ?? props.status ?? '') + '';
+  const color = statusColorMap[st] || '#888888';
+  return {
+    color: '#222',
+    weight: 1,
+    fillColor: color,
+    fillOpacity: 0.65
+  };
+}
+
+function onEachFeature(feature, layer){
+  const props = feature.properties || {};
+  const mun = props.tx_nome_mu ?? props.tx_nome_mun ?? props.mun ?? '';
+  const perfil = props.tx_perfil ?? props.perfil ?? '';
+  const area = (props.num_area_i ?? props.area_ha ?? props.area ?? null);
+  const status = props.tx_status_ ?? props.status ?? '';
+  const html = `<strong>Propriedade</strong><br><small style="color:var(--muted)">${mun}</small><br>Perfil: ${perfil || '—'}<br>Status: ${status || '—'}<br>Área (ha): ${area !== undefined && area !== null ? String(area) : '—'}`;
+  layer.bindPopup(html);
+}
+
+/* Aplica filtros, reconstrói camada e legenda */
+function applyFilters(){
+  const fStatus = (document.getElementById('f-status').value || '').trim().toLowerCase();
+  const fMun = (document.getElementById('f-mun').value || '').trim().toLowerCase();
+  const fPerf = (document.getElementById('f-perf').value || '').trim().toLowerCase();
+
+  filteredRaw = raw.filter(r => {
+    if(fStatus && ((r.status||'').trim().toLowerCase() !== fStatus)) return false;
+    if(fMun && ((r.mun||'').trim().toLowerCase() !== fMun)) return false;
+    if(fPerf && ((r.perfil||'').trim().toLowerCase() !== fPerf)) return false;
+    return true;
+  });
+
+  // Reconstruir palette para todos os status existentes no dataset raw (para consistência)
+  const statuses = uniqueSorted(raw.map(r => (r.status||'').trim()));
+  const colors = generateColors(statuses.length, 1);
+  statusColorMap = {};
+  statuses.forEach((s,i) => statusColorMap[s] = colors[i] || '#999');
+
+  // Garantir que categoria "ativo" (qualquer case) receba a cor verde definida em CSS (--green)
+  const green = getComputedStyle(document.documentElement).getPropertyValue('--green')?.trim() || '#22c55e';
+  statuses.forEach(s => { if(s && s.toLowerCase() === 'ativo') statusColorMap[s] = green; });
+
+  // rebuild features list from filteredRaw (usando feature index)
+  const featuresToShow = filteredRaw.map(r => geojsonData.features[r._featureIndex]).filter(Boolean);
+
+  // redesenhar camada
+  if(geojsonLayer) { geojsonLayer.clearLayers(); }
+  if(featuresToShow.length){
+    geojsonLayer = L.geoJSON(featuresToShow, { style: featureStyle, onEachFeature }).addTo(map);
+    try {
+      const bounds = geojsonLayer.getBounds();
+      if(bounds && bounds.isValid && bounds.isValid()) map.fitBounds(bounds, { padding:[16,16] });
+    } catch(e){ console.warn('fitBounds erro', e); }
+  } else {
+    // nada filtrado — limpar camada e ajustar view
+    if(geojsonLayer) geojsonLayer.clearLayers();
+    map.setView([-12,-55],4);
+  }
+
+  // Atualiza aparência dos selects (caso tenham sido modificados por script)
+  document.querySelectorAll('#filterBar select').forEach(s => updateSelectVisual(s));
+
+  updateLegend();
+  updateKPIs();
+  renderOverview();
+  buildRanking();
+}
+
+/* KPIs */
+function updateKPIs(){
+  const totalProperties = filteredRaw.length;
+  const totalArea = filteredRaw.reduce((s,r) => s + (Number.isFinite(r.num_area_i_num) ? r.num_area_i_num : 0), 0);
+  document.getElementById('h-total').textContent = totalProperties.toLocaleString('pt-BR');
+  document.getElementById('h-area').textContent = totalArea.toLocaleString('pt-BR', {maximumFractionDigits:2});
+  document.getElementById('c-total').textContent = totalProperties.toLocaleString('pt-BR');
+  document.getElementById('c-area').textContent = totalArea.toLocaleString('pt-BR', {maximumFractionDigits:2});
+  const el = document.getElementById('legendCount'); if(el) el.textContent = totalProperties.toLocaleString('pt-BR');
+}
+
+/* Legenda: show status colors and counts (based on raw dataset statuses) */
+function updateLegend(){
+  const container = document.getElementById('legend-status-rows');
+  if(!container) return;
+  // count visible by status
+  const counts = {};
+  filteredRaw.forEach(r => { const k = (r.status||'—'); counts[k] = (counts[k]||0) + 1; });
+  // order statuses by palette order
+  const statuses = Object.keys(statusColorMap);
+  container.innerHTML = statuses.map(s => {
+    const c = statusColorMap[s] || '#999';
+    const cnt = counts[s] || 0;
+    return `<div class="legend-row"><div class="legend-swatch" style="background:${c}"></div><div style="flex:1">${s || '—'}</div><div style="font-weight:700">${cnt.toLocaleString('pt-BR')}</div></div>`;
+  }).join('');
+}
+
+/* VISÃO GERAL: gráfico de total de propriedades por status e por município */
+function renderOverview(){
+  // Total por status
+  const statusCounts = {};
+  filteredRaw.forEach(r => {
+    const key = (r.status || '—').trim() || '—';
+    statusCounts[key] = (statusCounts[key]||0) + 1;
+  });
+  const arrStatus = Object.entries(statusCounts).map(([k,v]) => ({k,v})).sort((a,b)=>b.v-a.v);
+  doChart('ch-prop-status', 'bar', arrStatus.map(x=>x.k), [{ label:'Propriedades', data:arrStatus.map(x=>x.v), backgroundColor: arrStatus.map(x => statusColorMap[x.k] || '#999') }]);
+
+  // Por município
+  const munCounts = {};
+  filteredRaw.forEach(r => {
+    const key = (r.mun || '—').trim() || '—';
+    munCounts[key] = (munCounts[key]||0) + 1;
+  });
+  const arrMun = Object.entries(munCounts).map(([k,v]) => ({k,v})).sort((a,b)=>b.v-a.v);
+  doChart('ch-prop-mun', 'bar', arrMun.map(x=>x.k), [{ label:'Propriedades', data:arrMun.map(x=>x.v), backgroundColor: generateColors(arrMun.length,0.9) }]);
+}
+
+/* RANKING: total de área por município */
+function buildRanking(){
+  const sums = {};
+  filteredRaw.forEach(r => {
+    const key = (r.mun || '—').trim() || '—';
+    const area = Number.isFinite(r.num_area_i_num) ? r.num_area_i_num : 0;
+    sums[key] = (sums[key] || 0) + area;
+  });
+  const arr = Object.entries(sums).map(([k,v]) => ({k,area:v})).sort((a,b)=>b.area-a.area);
+  const top = arr.slice(0,15);
+  doChart('ch-rank', 'bar', top.map(x=>x.k), [{ label:'Área (ha)', data: top.map(x=>+x.area.toFixed(2)), backgroundColor:'#a78bfa' }], { indexAxis:'y', plugins:{ legend:{ display:false } }, scales:{ x:{ ticks:{ callback: v => Number(v).toLocaleString('pt-BR') } } }});
+  document.getElementById('rank-list').innerHTML = arr.slice(0,50).map((r,i) => `<div style="padding:6px 0;border-bottom:1px dashed rgba(255,255,255,0.02)"><strong>${i+1}. ${r.k}</strong> — ${Number(r.area).toLocaleString('pt-BR', {maximumFractionDigits:2})} ha</div>`).join('');
+}
+
+/* Chart helpers */
+function doChart(id, type, labels, datasets, opts = {}){
+  try {
+    if(charts[id]) charts[id].destroy();
+    const ctx = document.getElementById(id);
+    charts[id] = new Chart(ctx, {
+      type,
+      data: { labels, datasets },
+      options: Object.assign({
+        responsive:true, maintainAspectRatio:false,
+        scales:{ y:{ beginAtZero:true, grid:{ color:'rgba(0,0,0,0.07)' } }, x:{ grid:{ color:'rgba(0,0,0,0.07)' } } },
+        plugins:{ legend:{ display: datasets.length>1 } }
+      }, opts)
+    });
+  } catch(e){ console.warn('Erro chart', id, e); }
+}
+
+/* colors */
+function generateColors(n, alpha=1){
+  const palette = ['#ef4444','#f97316','#f59e0b','#facc15','#22c55e','#10b981','#06b6d4','#3b82f6','#6366f1','#8b5cf6','#ec4899','#fb7185','#60a5fa','#a78bfa','#34d399'];
+  const out=[];
+  for(let i=0;i<n;i++){
+    const c = palette[i % palette.length];
+    out.push(alpha>=1 ? c : hexToRgba(c, alpha));
+  }
+  return out;
+}
+function hexToRgba(hex,a){ const h=hex.replace('#',''); const bigint=parseInt(h,16); const r=(bigint>>16)&255; const g=(bigint>>8)&255; const b=bigint&255; return `rgba(${r},${g},${b},${a})`; }
+
+/* ajuste de fontes das tabs */
+function adjustTabFonts(){
+  const container = document.getElementById('tabs');
+  if(!container) return;
+  const tabs = Array.from(container.querySelectorAll('.tab'));
+  if(!tabs.length) return;
+  const containerWidth = container.clientWidth - 12;
+  const tabCount = tabs.length;
+  const maxFont = 13, minFont = 9;
+  let fontSize = Math.floor(Math.max(minFont, Math.min(maxFont, (containerWidth / tabCount) / 10)));
+  if (containerWidth / tabCount < 80) fontSize = minFont;
+  tabs.forEach(t => t.style.fontSize = fontSize + 'px');
+}
+
+/* bootstrap */
+initUI();
+tryFetchGeoJSON();
+
+</script>
+
+</body>
+</html>
