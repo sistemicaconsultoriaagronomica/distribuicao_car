@@ -51,7 +51,7 @@
     .cwrap{height:260px;position:relative}
     .small{font-size:12px;color:var(--muted)}
     #filterBar{position:absolute;top:12px;left:37%;transform:translateX(-50%);z-index:900;display:flex;gap:10px;align-items:center;padding:12px;border-radius:14px;background: var(--filter-bg);border:1px solid var(--filter-border);box-shadow:0 10px 30px rgba(0,0,0,0.6), 0 1px 0 rgba(45,211,138,0.06) inset;width:auto;max-width: calc(100% - 60px);}
-    .filters-group{ display:flex; gap:10px; align-items:center; }
+    .filters-group{ display:flex; gap:10px; align-items:center; flex-wrap:wrap }
     .flt-item{display:flex;flex-direction:column;gap:6px; flex: 0 0 auto;}
     .flt-item label{font-size:12px;color:var(--green);font-weight:700;letter-spacing:0.4px}
     /* Estilo padrão do select */
@@ -61,7 +61,7 @@
       padding:8px 12px;
       border-radius:10px;
       min-width:130px;
-      max-width:220px;
+      max-width:260px;
       box-shadow:0 2px 0 rgba(0,0,0,0.3);
       border:1px solid rgba(45,211,138,0.10);
       -webkit-appearance: none;
@@ -78,7 +78,6 @@
       border-color: rgba(255,255,255,0.06);
       box-shadow: 0 2px 0 rgba(0,0,0,0.35) inset;
     }
-    /* Força a cor das opções no dropdown (funciona na maioria dos navegadores modernos) */
     .flt-select option{
       background: var(--filter-select-bg);
       color: var(--txt);
@@ -185,7 +184,7 @@
   </div>
 
 <script>
-/* Versão com estilo de filtro selecionado em azul (imagem anexa) */
+/* Versão sem filtro de propriedade */
 const GEOJSON_URL = 'cars.geojson';
 
 let geojsonData = null;
@@ -194,6 +193,7 @@ let filteredRaw = [];
 let map, geojsonLayer, legendControl;
 let charts = {};
 let tileOSM, tileSat;
+let layerMap = {}; // map featureIndex -> layer
 
 function initUI(){
   document.querySelectorAll('.tab').forEach(t => {
@@ -239,6 +239,8 @@ function tryFetchGeoJSON(){
       p.status = (p.tx_status_ ?? p.tx_status ?? p.status ?? '') + '';
       p.mun = (p.tx_nome_mu ?? p.tx_nome_mun ?? p.tx_nome_municipio ?? p.tx_mun ?? p.mun ?? '') + '';
       p.perfil = (p.tx_perfil ?? p.perfil ?? '') + '';
+      // nome da propriedade (mantido internamente caso queira usar)
+      p.nome_prop = (p.tx_nome_im ?? p.tx_nome_im ?? p.tx_nome ?? p.nome ?? '') + '';
       p.dt = (p.dt ?? p.data_fato ?? '') + '';
       p.hr = (p.hr ?? p.hora_registro ?? '') + '';
       p.ds = (p.ds ?? p.dia_semana ?? '') + '';
@@ -344,17 +346,26 @@ function featureStyle(feature){
   };
 }
 
+/* onEachFeature: cria popup incluindo tx_nome_im e armazena layerMap */
 function onEachFeature(feature, layer){
   const props = feature.properties || {};
+  // nome da propriedade (coluna tx_nome_im)
+  const nome = props.tx_nome_im ?? props.nome_prop ?? props.tx_nome ?? props.nome ?? '—';
   const mun = props.tx_nome_mu ?? props.tx_nome_mun ?? props.mun ?? '';
   const perfil = props.tx_perfil ?? props.perfil ?? '';
-  const area = (props.num_area_i ?? props.area_ha ?? props.area ?? null);
+  const area = (props.num_area_i ?? props.area_ha ?? props.area ?? '');
   const status = props.tx_status_ ?? props.status ?? '';
-  const html = `<strong>Propriedade</strong><br><small style="color:var(--muted)">${mun}</small><br>Perfil: ${perfil || '—'}<br>Status: ${status || '—'}<br>Área (ha): ${area !== undefined && area !== null ? String(area) : '—'}`;
+  const html = `<strong class="prop-title">${escapeHtml(nome)}</strong><br><small style="color:var(--muted)">${escapeHtml(mun)}</small><br>Perfil: ${escapeHtml(perfil) || '—'}<br>Status: ${escapeHtml(status) || '—'}<br>Área (ha): ${area !== undefined && area !== null && area !== '' ? String(area) : '—'}`;
   layer.bindPopup(html);
+
+  if(feature.properties && feature.properties._featureIndex !== undefined){
+    const fIndex = feature.properties._featureIndex;
+    layerMap[fIndex] = layer;
+    layer._featureIndex = fIndex;
+  }
 }
 
-/* Aplica filtros, reconstrói camada e legenda */
+/* Apply filters, rebuild geojson layer and update legend/KPIs/charts */
 function applyFilters(){
   const fStatus = (document.getElementById('f-status').value || '').trim().toLowerCase();
   const fMun = (document.getElementById('f-mun').value || '').trim().toLowerCase();
@@ -378,7 +389,14 @@ function applyFilters(){
   statuses.forEach(s => { if(s && s.toLowerCase() === 'ativo') statusColorMap[s] = green; });
 
   // rebuild features list from filteredRaw (usando feature index)
-  const featuresToShow = filteredRaw.map(r => geojsonData.features[r._featureIndex]).filter(Boolean);
+  const featuresToShow = filteredRaw.map(r => {
+    const f = geojsonData.features[r._featureIndex];
+    if(f && f.properties) f.properties._featureIndex = r._featureIndex; // garante propriedade index
+    return f;
+  }).filter(Boolean);
+
+  // reset layerMap
+  layerMap = {};
 
   // redesenhar camada
   if(geojsonLayer) { geojsonLayer.clearLayers(); }
@@ -389,12 +407,11 @@ function applyFilters(){
       if(bounds && bounds.isValid && bounds.isValid()) map.fitBounds(bounds, { padding:[16,16] });
     } catch(e){ console.warn('fitBounds erro', e); }
   } else {
-    // nada filtrado — limpar camada e ajustar view
     if(geojsonLayer) geojsonLayer.clearLayers();
     map.setView([-12,-55],4);
   }
 
-  // Atualiza aparência dos selects (caso tenham sido modificados por script)
+  // atualiza selects visuals (aplica classe sel-blue)
   document.querySelectorAll('#filterBar select').forEach(s => updateSelectVisual(s));
 
   updateLegend();
@@ -414,14 +431,12 @@ function updateKPIs(){
   const el = document.getElementById('legendCount'); if(el) el.textContent = totalProperties.toLocaleString('pt-BR');
 }
 
-/* Legenda: show status colors and counts (based on raw dataset statuses) */
+/* Legenda */
 function updateLegend(){
   const container = document.getElementById('legend-status-rows');
   if(!container) return;
-  // count visible by status
   const counts = {};
   filteredRaw.forEach(r => { const k = (r.status||'—'); counts[k] = (counts[k]||0) + 1; });
-  // order statuses by palette order
   const statuses = Object.keys(statusColorMap);
   container.innerHTML = statuses.map(s => {
     const c = statusColorMap[s] || '#999';
@@ -465,6 +480,42 @@ function buildRanking(){
   document.getElementById('rank-list').innerHTML = arr.slice(0,50).map((r,i) => `<div style="padding:6px 0;border-bottom:1px dashed rgba(255,255,255,0.02)"><strong>${i+1}. ${r.k}</strong> — ${Number(r.area).toLocaleString('pt-BR', {maximumFractionDigits:2})} ha</div>`).join('');
 }
 
+/* centraliza mapa no polígono e abre popup */
+function zoomToFeature(featureIndex){
+  if(featureIndex === undefined || featureIndex === null) return;
+  const layer = layerMap[featureIndex];
+  if(layer){
+    try {
+      if(typeof layer.getBounds === 'function'){
+        const b = layer.getBounds();
+        if(b && b.isValid && b.isValid()) map.fitBounds(b, { padding:[20,20] });
+      } else if(layer.getLatLng){
+        map.setView(layer.getLatLng(), 16);
+      }
+      layer.openPopup();
+      highlightLayer(layer);
+    } catch(e){ console.warn('zoomToFeature error', e); }
+  } else {
+    // fallback: try to create a temporary layer from feature geometry (if exists in geojsonData)
+    const feat = geojsonData.features[featureIndex];
+    if(feat){
+      const tmp = L.geoJSON(feat, { style: { color:'#000', weight:2, fill:false } }).addTo(map);
+      try { map.fitBounds(tmp.getBounds(), { padding:[20,20] }); } catch(e){}
+      setTimeout(()=>map.removeLayer(tmp), 2500);
+    }
+  }
+}
+
+/* small highlight effect on layer */
+function highlightLayer(layer){
+  if(!layer) return;
+  try {
+    const prev = layer.options && layer.options.weight;
+    layer.setStyle && layer.setStyle({ weight:2.5, color:'#fff' });
+    setTimeout(()=>{ try { layer.setStyle && layer.setStyle({ weight:prev || 1, color:'#222' }); } catch(e){} }, 900);
+  } catch(e){}
+}
+
 /* Chart helpers */
 function doChart(id, type, labels, datasets, opts = {}){
   try {
@@ -494,7 +545,6 @@ function generateColors(n, alpha=1){
 }
 function hexToRgba(hex,a){ const h=hex.replace('#',''); const bigint=parseInt(h,16); const r=(bigint>>16)&255; const g=(bigint>>8)&255; const b=bigint&255; return `rgba(${r},${g},${b},${a})`; }
 
-/* ajuste de fontes das tabs */
 function adjustTabFonts(){
   const container = document.getElementById('tabs');
   if(!container) return;
@@ -506,6 +556,17 @@ function adjustTabFonts(){
   let fontSize = Math.floor(Math.max(minFont, Math.min(maxFont, (containerWidth / tabCount) / 10)));
   if (containerWidth / tabCount < 80) fontSize = minFont;
   tabs.forEach(t => t.style.fontSize = fontSize + 'px');
+}
+
+/* XSS-safe small escape for injected strings */
+function escapeHtml(str){
+  if(str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;')
+    .replace(/'/g,'&#39;');
 }
 
 /* bootstrap */
